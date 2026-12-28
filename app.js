@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const SUPABASE_URL = 'https://xklrlbhtwztdajugkjya.supabase.co';
+  const SUPABASE_URL = 'https://mysite-xi-khaki.vercel.app';
   const SUPABASE_KEY = 'sb_publishable_SIu2sD7Zm3njo4pF46GzZQ_HwfLBz7z';
 
   const params = new URLSearchParams(location.search);
