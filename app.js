@@ -1100,6 +1100,36 @@
     }
   }
 
+  function translateAuthError(raw, fallback) {
+    const m = String(raw || '').toLowerCase();
+    if (!m) return fallback;
+    if (m.includes('invalid login credentials') || m.includes('invalid_grant') || m.includes('invalid credentials')) {
+      return 'Неверная почта или пароль';
+    }
+    if (m.includes('email not confirmed')) {
+      return 'Почта ещё не подтверждена — перейдите по ссылке из письма';
+    }
+    if (m.includes('already registered') || m.includes('already exists') || m.includes('email_exists')) {
+      return 'Аккаунт с такой почтой уже существует — перейдите на вкладку «Вход»';
+    }
+    if (m.includes('signups not allowed') || m.includes('disabled')) {
+      return 'Регистрация временно отключена';
+    }
+    if (m.includes('password should be at least') || m.includes('weak password') || m.includes('short')) {
+      return 'Пароль должен быть не короче 6 символов';
+    }
+    if (m.includes('unable to validate email') || m.includes('invalid email') || m.includes('valid email')) {
+      return 'Введите корректный адрес почты';
+    }
+    if (m.includes('rate limit') || m.includes('too many requests') || m.includes('for security purposes')) {
+      return 'Слишком много попыток — подождите минуту и попробуйте снова';
+    }
+    if (m.includes('timeout') || m.includes('failed to fetch') || m.includes('network')) {
+      return 'Ошибка соединения с сервером';
+    }
+    return fallback;
+  }
+
   async function signIn(email, password) {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: 'POST',
@@ -1110,7 +1140,8 @@
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
     if (!res.ok || !data || !data.access_token) {
-      throw new Error((data && (data.error_description || data.msg || data.error)) || 'Неверная почта или пароль');
+      const raw = data && (data.error_description || data.msg || data.error);
+      throw new Error(translateAuthError(raw, 'Неверная почта или пароль'));
     }
     return saveSession(data, email);
   }
@@ -1125,11 +1156,8 @@
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
     if (!res.ok) {
-      const msg = (data && (data.msg || data.error_description || data.error)) || 'Не удалось зарегистрироваться';
-      if (String(msg).toLowerCase().includes('disabled')) {
-        throw new Error('Регистрация отключена в настройках Supabase (Allow new users to sign up)');
-      }
-      throw new Error(msg);
+      const raw = data && (data.msg || data.error_description || data.error);
+      throw new Error(translateAuthError(raw, 'Не удалось зарегистрироваться'));
     }
     if (data && data.access_token) {
       return { session: saveSession(data, email), confirmRequired: false };
