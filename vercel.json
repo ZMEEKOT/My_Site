@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/rest/v1/rpc/:fn*", "destination": "/api/proxy?__p=/rest/v1/rpc/:fn*" },
+    { "source": "/auth/v1/:rest*", "destination": "/api/proxy?__p=/auth/v1/:rest*" }
+  ]
+}
