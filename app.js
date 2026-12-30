@@ -1,8 +1,7 @@
 (function () {
   'use strict';
 
-  const SUPABASE_URL = 'https://mysite-xi-khaki.vercel.app';
-  const SUPABASE_KEY = 'sb_publishable_SIu2sD7Zm3njo4pF46GzZQ_HwfLBz7z';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwi-7Ob-5DdJfAhbP8ppq9qhTS6tDwGTBcR7B-B5RPTlt7-r5qI9neOQDAzn3-GUnwo/exec';
 
   const params = new URLSearchParams(location.search);
   const SLUG = (params.get('s') || 'graphite').toLowerCase().trim() || 'graphite';
@@ -245,17 +244,19 @@
 
   async function rpc(fn, body, bearer) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
     let res;
     try {
-      res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      res = await fetch(API_URL, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          apikey: SUPABASE_KEY,
-          Authorization: 'Bearer ' + (bearer || SUPABASE_KEY)
+          'Content-Type': 'text/plain;charset=utf-8'
         },
-        body: JSON.stringify(body || {}),
+        body: JSON.stringify({
+          action: fn,
+          args: body || {},
+          token: bearer || ''
+        }),
         signal: ctrl ? ctrl.signal : undefined
       });
     } catch (err) {
@@ -268,10 +269,13 @@
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
     if (!res.ok) {
-      const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
-      const err = new Error(msg);
-      err.code = data && data.code;
-      err.data = data;
+      const msg = (data && (data.__error || data.message || data.error)) || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    if (data && typeof data === 'object' && data.__error) {
+      const status = data.status ? `HTTP ${data.status} ` : '';
+      const err = new Error(status ? `${data.__error}` : String(data.__error));
+      err.status = data.status || 400;
       throw err;
     }
     return data;
@@ -968,18 +972,11 @@
 
       let botMsg = null;
       try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ slug: SLUG, message: q, history })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.reply) {
-            // При необходимости прикрепляем удобную кнопку записи из локальной проверки слотов
-            const localHint = replyHelp(q);
-            botMsg = { role: 'bot', text: data.reply.trim(), action: localHint.action || null };
-          }
+        const data = await rpc('chat', { slug: SLUG, message: q, history });
+        if (data && data.reply) {
+          // При необходимости прикрепляем удобную кнопку записи из локальной проверки слотов
+          const localHint = replyHelp(q);
+          botMsg = { role: 'bot', text: data.reply.trim(), action: localHint.action || null };
         }
       } catch (_) {
         // Фоллбэк на локального помощника ниже
@@ -1053,22 +1050,14 @@
     const s = getSession();
     if (!s || !s.refresh_token) return null;
     try {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-        body: JSON.stringify({ refresh_token: s.refresh_token })
-      });
-      if (!res.ok) {
-        clearSession();
-        return null;
-      }
-      const data = await res.json();
+      const data = await rpc('auth_refresh', { refresh_token: s.refresh_token });
       if (!data || !data.access_token) {
         clearSession();
         return null;
       }
       return saveSession(data, s.email);
     } catch (_) {
+      clearSession();
       return null;
     }
   }
@@ -1091,7 +1080,7 @@
       return await rpc(fn, body, token);
     } catch (err) {
       const msg = String(err.message || '');
-      if (msg.includes('HTTP 401') || msg.toLowerCase().includes('jwt')) {
+      if (err.status === 401 || msg.includes('HTTP 401') || msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('jwt')) {
         const fresh = await refreshSession();
         if (!fresh) throw new Error('unauthorized');
         return await rpc(fn, body, fresh.access_token);
@@ -1101,7 +1090,9 @@
   }
 
   function translateAuthError(raw, fallback) {
-    const m = String(raw || '').toLowerCase();
+    const s = String(raw || '').trim();
+    if (/[а-яё]/i.test(s)) return s;
+    const m = s.toLowerCase();
     if (!m) return fallback;
     if (m.includes('invalid login credentials') || m.includes('invalid_grant') || m.includes('invalid credentials')) {
       return 'Неверная почта или пароль';
@@ -1131,38 +1122,27 @@
   }
 
   async function signIn(email, password) {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ email, password })
-    });
-    const text = await res.text();
-    let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
-    if (!res.ok || !data || !data.access_token) {
-      const raw = data && (data.error_description || data.msg || data.error);
-      throw new Error(translateAuthError(raw, 'Неверная почта или пароль'));
+    try {
+      const data = await rpc('auth_signin', { email, password });
+      if (!data || !data.access_token) {
+        throw new Error('Неверная почта или пароль');
+      }
+      return saveSession(data, email);
+    } catch (err) {
+      throw new Error(translateAuthError(err && err.message, 'Неверная почта или пароль'));
     }
-    return saveSession(data, email);
   }
 
   async function signUp(email, password) {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ email, password })
-    });
-    const text = await res.text();
-    let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
-    if (!res.ok) {
-      const raw = data && (data.msg || data.error_description || data.error);
-      throw new Error(translateAuthError(raw, 'Не удалось зарегистрироваться'));
+    try {
+      const data = await rpc('auth_signup', { email, password });
+      if (data && data.access_token) {
+        return { session: saveSession(data, email), confirmRequired: false };
+      }
+      return { session: null, confirmRequired: true };
+    } catch (err) {
+      throw new Error(translateAuthError(err && err.message, 'Не удалось зарегистрироваться'));
     }
-    if (data && data.access_token) {
-      return { session: saveSession(data, email), confirmRequired: false };
-    }
-    return { session: null, confirmRequired: true };
   }
 
   async function loadOwnerData() {
@@ -2038,7 +2018,7 @@
         if (ed) ed.textContent = 'Проверьте ссылку или попробуйте обновить страницу.';
       } else if (m === 'timeout') {
         if (et) et.textContent = 'Нет ответа от сервера';
-        if (ed) ed.textContent = 'Запрос к базе данных превысил 10 секунд. Попробуйте обновить страницу или сменить сеть.';
+        if (ed) ed.textContent = 'Запрос к базе данных превысил 15 секунд. Попробуйте обновить страницу или сменить сеть.';
       } else {
         if (et) et.textContent = 'Не удалось загрузить';
         if (ed) ed.textContent = 'Ошибка соединения с сервером. Проверьте интернет и попробуйте снова.';
