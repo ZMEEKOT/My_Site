@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwi-7Ob-5DdJfAhbP8ppq9qhTS6tDwGTBcR7B-B5RPTlt7-r5qI9neOQDAzn3-GUnwo/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxCcX9lxO2BrIF5Bk0Nu_17U0OLywXtUtUFi6avzGeKX6ZH_6VuLafl6GuD49_Ipr0yjA/exec';
 
   const params = new URLSearchParams(location.search);
   const SLUG = (params.get('s') || 'graphite').toLowerCase().trim() || 'graphite';
